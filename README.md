@@ -2,50 +2,57 @@
 
 ## Introduction
 
-OTP Package for Laravel using class based system. Every Otp is a class that does something. For example, an `EmailVerificationOtp` which will mark the account as verified.
+A class-based OTP package for Laravel. Every OTP is a class that does something once its code is verified, for example an `EmailVerificationOtp` that marks the account as verified.
+
+## Requirements
+
+- PHP 8.2+
+- Laravel 12 or 13
+- A cache store that supports [locks](https://laravel.com/docs/cache#atomic-locks) (every built-in store except `null`)
+
+Upgrading from 1.x? See [UPGRADE.md](UPGRADE.md).
 
 ## Installation
 
-Install via composer
+Install via composer:
 
 ```bash
 composer require sadiqsalau/laravel-otp
 ```
 
-Publish config file
+Publish the config file:
 
 ```bash
-php artisan vendor:publish --provider="SadiqSalau\LaravelOtp\OtpServiceProvider"
+php artisan vendor:publish --tag=otp
 ```
 
 ## Usage
 
-### Generate OTP
+### Generate an OTP class
 
 ```bash
 php artisan make:otp {name}
 ```
 
-A new Otp class will be generated into the `app/Otp` directory. e.g
+A new OTP class is generated in the `app/Otp` directory, e.g.
 
 ```bash
 php artisan make:otp UserRegistrationOtp
 ```
 
-Every Otp must implement the `process` method which will be called after verification. There the Otp can perform the necessary action and return any result.
+Every OTP implements the `process` method, which is called after verification. There the OTP performs its action and can return any result.
+
+The OTP object is stored in the cache until it is verified or expires, so never give it secrets in plain text. Hash a password **before** building the OTP:
 
 ```php
 <?php
 
 namespace App\Otp;
 
-use SadiqSalau\LaravelOtp\Contracts\OtpInterface as Otp;
-
+use App\Models\User;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Hash;
-
-use App\Models\User;
+use SadiqSalau\LaravelOtp\Contracts\OtpInterface as Otp;
 
 class UserRegistrationOtp implements Otp
 {
@@ -55,7 +62,7 @@ class UserRegistrationOtp implements Otp
     public function __construct(
         public string $name,
         public string $email,
-        public string $password
+        public string $passwordHash,
     ) {
         //
     }
@@ -70,10 +77,10 @@ class UserRegistrationOtp implements Otp
         /** @var User */
         $user = User::unguarded(function () {
             return User::create([
-                'name'                  => $this->name,
-                'email'                 => $this->email,
-                'password'              => Hash::make($this->password),
-                'email_verified_at'     => now(),
+                'name' => $this->name,
+                'email' => $this->email,
+                'password' => $this->passwordHash,
+                'email_verified_at' => now(),
             ]);
         });
 
@@ -84,244 +91,231 @@ class UserRegistrationOtp implements Otp
         return $user;
     }
 }
-
 ```
 
-### Sending OTP
+### Results
+
+Every operation returns a `SadiqSalau\LaravelOtp\OtpResult` with:
+
+- `status`: a `SadiqSalau\LaravelOtp\Enums\OtpStatus` case;
+- `result`: the value returned by the OTP's `process` method (only after `attempt`).
+
+| Status | Value | Returned by |
+|---|---|---|
+| `OtpStatus::Sent` | `otp.sent` | `send`, `resend` |
+| `OtpStatus::Empty` | `otp.empty` | `resend`, `check`, `attempt` |
+| `OtpStatus::Matched` | `otp.matched` | `check` |
+| `OtpStatus::Mismatched` | `otp.mismatched` | `check`, `attempt` |
+| `OtpStatus::Processed` | `otp.processed` | `attempt` |
+
+`Empty` means there is no OTP for the identifier: it was never sent, it expired, or it was already processed.
+
+### Identifier
+
+Every operation starts with an identifier that uniquely names the OTP, such as the email address it was sent to. `Otp::identifier()` returns a broker for that identifier:
 
 ```php
-<?php
 use SadiqSalau\LaravelOtp\Facades\Otp;
 
+Otp::identifier($identifier)->send(...);
+Otp::identifier($identifier)->resend();
+Otp::identifier($identifier)->check(...);
+Otp::identifier($identifier)->attempt(...);
+Otp::identifier($identifier)->clear();
+```
+
+### Sending an OTP
+
+```php
 Otp::identifier($identifier)->send($otp, $notifiable);
 ```
 
-- `$otp`: The otp to send.
-- `$notifiable`: AnonymousNotifiable or Notifiable instance.
+- `$otp`: the OTP to send.
+- `$notifiable`: an `AnonymousNotifiable` or `Notifiable` instance.
+
+Sending replaces any current OTP of the identifier.
 
 ```php
-use Illuminate\Support\Facades\Route;
-use Illuminate\Support\Facades\Notification;
-use Illuminate\Http\Request;
-use Illuminate\Validation\Rules;
-
-use SadiqSalau\LaravelOtp\Facades\Otp;
-
 use App\Models\User;
 use App\Otp\UserRegistrationOtp;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Validation\Rules;
+use SadiqSalau\LaravelOtp\Facades\Otp;
 
-Route::post('/register', function(Request $request){
+Route::post('/register', function (Request $request) {
     $request->validate([
-        'name'          => ['required', 'string', 'max:255'],
-        'email'         => ['required', 'string', 'email', 'max:255', 'unique:' . User::class],
-        'password'      => ['required',  Rules\Password::defaults()],
+        'name' => ['required', 'string', 'max:255'],
+        'email' => ['required', 'string', 'email', 'max:255', 'unique:'.User::class],
+        'password' => ['required', Rules\Password::defaults()],
     ]);
 
     $otp = Otp::identifier($request->email)->send(
         new UserRegistrationOtp(
             name: $request->name,
             email: $request->email,
-            password: $request->password
+            passwordHash: Hash::make($request->password),
         ),
         Notification::route('mail', $request->email)
     );
 
-    return __($otp['status']);
+    return __($otp->status->value);
 });
 ```
 
-Returns
+### Verifying an OTP
 
 ```php
-['status' => Otp::OTP_SENT] // Success: otp.sent
-```
-
-### Verify OTP
-
-```php
-<?php
-use SadiqSalau\LaravelOtp\Facades\Otp;
-
 Otp::identifier($identifier)->attempt($code);
 ```
 
-- `$code`: The otp code to compare against.
-
-Returns
+If the code matches, the OTP is processed and cleared, and `result` holds what `process` returned. If `process` throws, the OTP is kept, so the same code can be tried again. Attempts on one identifier run one at a time, so a code is never processed twice; an attempt that waits longer than `lock_seconds` throws `Illuminate\Contracts\Cache\LockTimeoutException`.
 
 ```php
-['status' => Otp::OTP_EMPTY]        // Error: otp.empty
-['status' => Otp::OTP_MISMATCHED]  // Error: otp.mismatched
-['status' => Otp::OTP_PROCESSED, 'result'=>[]] // Success: otp.processed
-```
-
-The `result` key contains the returned value of the `process` method of the Otp class
-
-```php
-<?php
-use Illuminate\Support\Facades\Route;
 use Illuminate\Http\Request;
-
+use Illuminate\Support\Facades\Route;
+use SadiqSalau\LaravelOtp\Enums\OtpStatus;
 use SadiqSalau\LaravelOtp\Facades\Otp;
 
 Route::post('/otp/verify', function (Request $request) {
-
     $request->validate([
-        'email'    => ['required', 'string', 'email', 'max:255'],
-        'code'     => ['required', 'string']
+        'email' => ['required', 'string', 'email', 'max:255'],
+        'code' => ['required', 'string'],
     ]);
 
     $otp = Otp::identifier($request->email)->attempt($request->code);
 
-    if($otp['status'] != Otp::OTP_PROCESSED)
-    {
-        abort(403, __($otp['status']));
+    if ($otp->status !== OtpStatus::Processed) {
+        abort(403, __($otp->status->value));
     }
 
-    return $otp['result'];
-});
+    return $otp->result;
+})->middleware('throttle:5,1');
 ```
 
-### Verify OTP without clearing from cache
+### Checking a code without processing it
 
 ```php
-<?php
-use SadiqSalau\LaravelOtp\Facades\Otp;
-
 Otp::identifier($identifier)->check($code);
 ```
 
-- `$code`: The otp code to compare against.
+Returns `Matched`, `Mismatched` or `Empty`, and leaves the OTP in place.
 
-Returns
+### Resending an OTP
 
 ```php
-['status' => Otp::OTP_EMPTY]        // Error: otp.empty
-['status' => Otp::OTP_MISMATCHED]  // Error: otp.mismatched
-['status' => Otp::OTP_MATCHED] // Success: otp.matched
+Otp::identifier($identifier)->resend();
 ```
 
-### Resend OTP
+Sends the current OTP again with a new code and a new expiry. The old code stops working.
 
 ```php
-<?php
-use SadiqSalau\LaravelOtp\Facades\Otp;
-
-Otp::identifier($identifier)->update();
-```
-
-Returns
-
-```php
-['status' => Otp::OTP_EMPTY]    // Error: otp.empty
-['status' => Otp::OTP_SENT]     // Success: otp.sent
-```
-
-```php
-<?php
-use Illuminate\Support\Facades\Route;
 use Illuminate\Http\Request;
-
+use Illuminate\Support\Facades\Route;
+use SadiqSalau\LaravelOtp\Enums\OtpStatus;
 use SadiqSalau\LaravelOtp\Facades\Otp;
 
 Route::post('/otp/resend', function (Request $request) {
-
     $request->validate([
-        'email'    => ['required', 'string', 'email', 'max:255']
+        'email' => ['required', 'string', 'email', 'max:255'],
     ]);
 
-    $otp = Otp::identifier($request->email)->update();
+    $otp = Otp::identifier($request->email)->resend();
 
-    if($otp['status'] != Otp::OTP_SENT)
-    {
-        abort(403, __($otp['status']));
+    if ($otp->status !== OtpStatus::Sent) {
+        abort(403, __($otp->status->value));
     }
-    return __($otp['status']);
-});
+
+    return __($otp->status->value);
+})->middleware('throttle:3,1');
 ```
 
-### Setting Identifier
+## Security
 
-Every method of the OTP class requires setting an identifier to uniquely identify the Otp.
+The package does not limit how many codes can be tried, or how often a code can be resent. A 6-digit numeric code has a million possibilities, so **rate-limit your verify and resend routes**:
 
-```php
-<?php
-use SadiqSalau\LaravelOtp\Facades\Otp;
+- use Laravel's `throttle` middleware, as in the examples above;
+- or a [named rate limiter](https://laravel.com/docs/routing#rate-limiting) keyed by the identifier, so one OTP can't be guessed from many IP addresses.
 
-Otp::identifier($request->email)->send(...);
-```
-
-```php
-<?php
-use SadiqSalau\LaravelOtp\Facades\Otp;
-
-Otp::identifier($identifier)->send(...);
-Otp::identifier($identifier)->attempt(...);
-Otp::identifier($identifier)->update();
-Otp::identifier($identifier)->check(...);
-```
+Codes are generated with PHP's cryptographically secure `random_int`, compared in constant time, used once and expire after the configured number of minutes.
 
 ## Config
 
-Config file can be found at `config/otp.php` after publishing the package
+The config file is at `config/otp.php` after publishing.
 
-- `format` - Format of generated OTP code (`numeric` | `alphanumeric` | `alpha`)
-- `length` - Length of generated OTP code
-- `expires` - Number of minutes before OTP expires,
-- `notification` - Custom notification class to use, default is `SadiqSalau\LaravelOtp\OtpNotification`
+- `format`: format of the generated code (`numeric` | `alphanumeric` | `alpha`)
+- `length`: length of the generated code
+- `expires`: number of minutes before the OTP expires
+- `notification`: notification class to send the OTP with, default `SadiqSalau\LaravelOtp\OtpNotification`
+- `store`: cache store to keep OTPs in, `null` for the default store
+- `lock_seconds`: number of seconds an attempt holds its lock, and the longest another attempt on the same OTP waits for it (default `10`). Set it longer than your slowest `process` method.
+
+### Custom notification
+
+The notification is constructed with an array holding `otp`, `notifiable`, `code` and `expires` (a `Carbon` instance):
+
+```php
+public function __construct(protected array $data) {}
+```
+
+### Custom generator
+
+```php
+use SadiqSalau\LaravelOtp\Enums\OtpFormat;
+use SadiqSalau\LaravelOtp\Facades\Otp;
+
+Otp::useGenerator(function (OtpFormat $format, int $length): string {
+    // ...
+});
+```
+
+Call it in a service provider's `boot` method.
 
 ## Translations
 
-The package doesn't provide translations out of the box, but here is an example.
-Create a new translation file: `lang/en/otp.php`
+The statuses are translation keys. The package doesn't ship translations; here is an example `lang/en/otp.php`:
 
 ```php
 <?php
 
 return [
-
-    /*
-    |--------------------------------------------------------------------------
-    | OTP Language Lines
-    |--------------------------------------------------------------------------
-    |
-    | The following language lines are used by the OTP broker
-    |
-    */
-
-    'sent'          => 'We have sent your OTP code!',
-    'empty'         => 'No OTP!',
-    'matched'       => 'OTP code verified!',
-    'mismatched'    => 'Mismatched OTP code!',
-    'processed'     => 'OTP was successfully processed!'
+    'sent' => 'We have sent your OTP code!',
+    'empty' => 'No OTP!',
+    'matched' => 'OTP code verified!',
+    'mismatched' => 'Mismatched OTP code!',
+    'processed' => 'OTP was successfully processed!',
 ];
-
 ```
 
-Then translate the status
+Then translate the status:
 
 ```php
-return __($otp['status'])
+return __($otp->status->value);
 ```
+
+The default notification's lines go through `__()` too, so they can be translated in your JSON language files (e.g. `lang/fr.json`):
+
+- `OTP Verification Code`
+- `Your OTP verification code is: :code`
+- `This code expires :time.`
+- `Thank you for using our application!`
 
 ## API
 
-- `Otp::identifier(mixed $identifier)` - Set OTP identifier
+- `Otp::identifier(string $identifier): OtpBroker`: get a broker for an identifier
+- `Otp::useGenerator(callable $callback)`: set a custom generator, called with the `OtpFormat` and the length
+- `Otp::generateCode(): string`: generate a code with the configured format and length
 
-- `Otp::send(OtpInterface $otp, mixed $notifiable)` - Send OTP to a notifiable
+`OtpBroker`:
 
-- `Otp::attempt(string $code)` - Attempt OTP code, returns the result of calling the `process` method of the OTP
-
-- `Otp::check(string $code)` - Compares the code against current OTP, this doesn't process or clear the OTP
-
-- `Otp::update()` - Resend and update current OTP
-
-- `Otp::clear()` - Remove OTP
-
-- `Otp::useGenerator(callable $callback)` - Set custom generator to use, generator will be called with `$format` and `$length`
-
-- `Otp::generateOtpCode($format, $length)` - Generates the OTP code
+- `send(OtpInterface $otp, mixed $notifiable): OtpResult`: send a new OTP to a notifiable
+- `resend(): OtpResult`: send the current OTP again with a new code and expiry
+- `check(string $code): OtpResult`: compare the code against the current OTP, without processing or clearing it
+- `attempt(string $code): OtpResult`: compare the code, then process and clear the OTP
+- `clear(): static`: remove the current OTP
 
 ## Contribution
 
-Contributions are welcomed.
+Contributions are welcome. Run `composer lint` and `composer analyse` before opening a pull request.
