@@ -3,8 +3,13 @@
 namespace SadiqSalau\LaravelOtp;
 
 use Illuminate\Console\GeneratorCommand;
+use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Input\InputOption;
 
+/**
+ * The command that generates a new OTP class.
+ */
+#[AsCommand(name: 'make:otp')]
 class OtpMakeCommand extends GeneratorCommand
 {
     /**
@@ -28,7 +33,6 @@ class OtpMakeCommand extends GeneratorCommand
      */
     protected $type = 'Otp';
 
-
     /**
      * Get the default namespace for the class.
      *
@@ -37,7 +41,7 @@ class OtpMakeCommand extends GeneratorCommand
      */
     protected function getDefaultNamespace($rootNamespace)
     {
-        return $rootNamespace . '\\Otp';
+        return $rootNamespace.'\\Otp';
     }
 
     /**
@@ -47,13 +51,13 @@ class OtpMakeCommand extends GeneratorCommand
      */
     protected function getStub()
     {
-        return __DIR__ . '/../stubs/otp.stub';
+        return __DIR__.'/../stubs/otp.stub';
     }
 
     /**
      * Get the console command options.
      *
-     * @return array
+     * @return array<int, array<int, mixed>>
      */
     protected function getOptions()
     {
