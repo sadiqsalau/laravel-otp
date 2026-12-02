@@ -2,25 +2,24 @@
 
 namespace SadiqSalau\LaravelOtp;
 
+use Carbon\CarbonInterface;
 use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
+/**
+ * The default notification that sends an OTP code by mail.
+ */
 class OtpNotification extends Notification
 {
     use Queueable;
 
     /**
-     * Create a new notification instance.
+     * Create the notification.
      *
-     * @param array $data Otp data
-     * @return void
+     * @param  array<string, mixed>  $data  The OTP data: otp, notifiable, code and expires
      */
-    public function __construct(protected array $data)
-    {
-        //
-    }
+    public function __construct(protected array $data) {}
 
     /**
      * Get the notification's delivery channels.
@@ -37,22 +36,13 @@ class OtpNotification extends Notification
      */
     public function toMail(object $notifiable): MailMessage
     {
-        return (new MailMessage)
-            ->subject('OTP Verification Code')
-            ->line('Your OTP verification code is: ' . $this->data['code'])
-            ->line('Code expires at ' . $this->data['expires'])
-            ->line('Thank you for using our application!');
-    }
+        /* The time left before the code expires */
+        $time = $this->data['expires']->diffForHumans(['options' => CarbonInterface::ROUND]);
 
-    /**
-     * Get the array representation of the notification.
-     *
-     * @return array<string, mixed>
-     */
-    public function toArray(object $notifiable): array
-    {
-        return [
-            //
-        ];
+        return (new MailMessage)
+            ->subject(__('OTP Verification Code'))
+            ->line(__('Your OTP verification code is: :code', ['code' => $this->data['code']]))
+            ->line(__('This code expires :time.', ['time' => $time]))
+            ->line(__('Thank you for using our application!'));
     }
 }
