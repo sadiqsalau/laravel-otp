@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.1
+
+### Fixed
+- OTPs are scoped by tag-based tenancy again (stancl/tenancy v3, or v4's cache tags bootstrapper). In 2.0.0, OTPs were shared across tenants under those packages.
+- The store and the manager no longer keep the config and cache they were first built with. Under Octane, or when a tenant changes within one process, every operation uses the current config and cache.
+
 ## 2.0.0
 
 Upgrading from 1.x? See [UPGRADE.md](UPGRADE.md).

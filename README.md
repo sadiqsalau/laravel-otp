@@ -232,6 +232,10 @@ Route::post('/otp/resend', function (Request $request) {
 })->middleware('throttle:3,1');
 ```
 
+## Octane and multi-tenancy
+
+The package keeps no request or tenant state: every operation reads the config and the cache of the current application. It works under Laravel Octane, and with tenancy packages that scope the cache, by tags or by key prefix.
+
 ## Security
 
 The package does not limit how many codes can be tried, or how often a code can be resent. A 6-digit numeric code has a million possibilities, so **rate-limit your verify and resend routes**:
@@ -249,7 +253,7 @@ The config file is at `config/otp.php` after publishing.
 - `length`: length of the generated code
 - `expires`: number of minutes before the OTP expires
 - `notification`: notification class to send the OTP with, default `SadiqSalau\LaravelOtp\OtpNotification`
-- `store`: cache store to keep OTPs in, `null` for the default store
+- `store`: cache store to keep OTPs in, `null` for the default store. With tag-based tenancy (stancl/tenancy v3, or v4's cache tags bootstrapper), leave it `null`: the tenant tags apply only to the default cache.
 - `lock_seconds`: number of seconds an attempt holds its lock, and the longest another attempt on the same OTP waits for it (default `10`). Set it longer than your slowest `process` method.
 
 ### Custom notification
