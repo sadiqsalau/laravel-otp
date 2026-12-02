@@ -2,9 +2,6 @@
 
 namespace SadiqSalau\LaravelOtp;
 
-use Illuminate\Contracts\Cache\Factory as CacheFactory;
-use Illuminate\Contracts\Config\Repository as Config;
-use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\ServiceProvider;
 use SadiqSalau\LaravelOtp\Contracts\OtpStoreInterface;
 
@@ -21,12 +18,8 @@ class OtpServiceProvider extends ServiceProvider
         /* Merge the package config */
         $this->mergeConfigFrom(__DIR__.'/../config/otp.php', 'otp');
 
-        /* Bind the store to the configured cache store */
-        $this->app->singleton(OtpStoreInterface::class, function (Application $app) {
-            $store = $app->make(Config::class)->get('otp.store');
-
-            return new OtpStore($app->make(CacheFactory::class)->store($store));
-        });
+        /* Bind the store */
+        $this->app->bind(OtpStoreInterface::class, OtpStore::class);
 
         /* Bind the manager behind the facade */
         $this->app->singleton(OtpManager::class);

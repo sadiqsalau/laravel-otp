@@ -3,6 +3,7 @@
 namespace SadiqSalau\LaravelOtp;
 
 use Closure;
+use Illuminate\Container\Container;
 use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Support\Carbon;
 use InvalidArgumentException;
@@ -25,9 +26,7 @@ class OtpManager
      * Create the manager.
      */
     public function __construct(
-        protected OtpStoreInterface $store,
         protected OtpCodeGenerator $defaultGenerator,
-        protected Config $config,
     ) {}
 
     /**
@@ -35,7 +34,10 @@ class OtpManager
      */
     public function identifier(string $identifier): OtpBroker
     {
-        return new OtpBroker($identifier, $this->store, $this);
+        /* Build the broker with the store bound in the current application */
+        $store = Container::getInstance()->make(OtpStoreInterface::class);
+
+        return new OtpBroker($identifier, $store, $this);
     }
 
     /**
@@ -54,8 +56,8 @@ class OtpManager
     public function generateCode(): string
     {
         /* Read the format and length */
-        $format = OtpFormat::from($this->config->get('otp.format'));
-        $length = (int) $this->config->get('otp.length');
+        $format = OtpFormat::from($this->config('format'));
+        $length = (int) $this->config('length');
 
         /* Prefer the custom generator */
         if ($this->generator) {
@@ -70,7 +72,7 @@ class OtpManager
      */
     public function expiresAt(): Carbon
     {
-        return Carbon::now()->addMinutes((int) $this->config->get('otp.expires'));
+        return Carbon::now()->addMinutes((int) $this->config('expires'));
     }
 
     /**
@@ -79,7 +81,7 @@ class OtpManager
     public function lockSeconds(): int
     {
         /* Refuse a lock that never expires */
-        $seconds = (int) $this->config->get('otp.lock_seconds');
+        $seconds = (int) $this->config('lock_seconds');
 
         if ($seconds < 1) {
             throw new InvalidArgumentException('The OTP lock seconds must be at least 1.');
@@ -95,6 +97,14 @@ class OtpManager
      */
     public function notification(): string
     {
-        return $this->config->get('otp.notification') ?: OtpNotification::class;
+        return $this->config('notification') ?: OtpNotification::class;
+    }
+
+    /**
+     * Read an OTP config value from the current application.
+     */
+    protected function config(string $key): mixed
+    {
+        return Container::getInstance()->make(Config::class)->get("otp.{$key}");
     }
 }

@@ -3,9 +3,12 @@
 namespace SadiqSalau\LaravelOtp;
 
 use DateTimeInterface;
+use Illuminate\Cache\CacheManager;
+use Illuminate\Container\Container;
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Contracts\Cache\LockProvider;
-use Illuminate\Contracts\Cache\Repository as Cache;
+use Illuminate\Contracts\Cache\Repository;
+use Illuminate\Contracts\Config\Repository as Config;
 use InvalidArgumentException;
 use LogicException;
 use SadiqSalau\LaravelOtp\Contracts\OtpStoreInterface;
@@ -21,20 +24,13 @@ class OtpStore implements OtpStoreInterface
     const STORE_KEY = 'otp';
 
     /**
-     * Create the store.
-     */
-    public function __construct(
-        protected Cache $cache,
-    ) {}
-
-    /**
      * Store the OTP data of an identifier until it expires.
      *
      * @param  array<string, mixed>  $data
      */
     public function put(string $identifier, array $data, DateTimeInterface $expires): void
     {
-        $this->cache->put($this->key($identifier), $data, $expires);
+        $this->cache()->put($this->key($identifier), $data, $expires);
     }
 
     /**
@@ -45,7 +41,7 @@ class OtpStore implements OtpStoreInterface
     public function retrieve(string $identifier): ?array
     {
         /* Treat anything other than stored OTP data as no OTP */
-        $data = $this->cache->get($this->key($identifier));
+        $data = $this->cache()->get($this->key($identifier));
 
         return is_array($data) ? $data : null;
     }
@@ -55,7 +51,7 @@ class OtpStore implements OtpStoreInterface
      */
     public function clear(string $identifier): void
     {
-        $this->cache->forget($this->key($identifier));
+        $this->cache()->forget($this->key($identifier));
     }
 
     /**
@@ -64,13 +60,26 @@ class OtpStore implements OtpStoreInterface
     public function lock(string $identifier, int $seconds): Lock
     {
         /* Require a cache store that supports locks */
-        $store = $this->cache->getStore();
+        $store = $this->cache()->getStore();
 
         if (! $store instanceof LockProvider) {
             throw new LogicException('The OTP cache store does not support locks.');
         }
 
         return $store->lock($this->key($identifier).':lock', $seconds);
+    }
+
+    /**
+     * The configured cache store of the current application, or its cache manager when none is configured.
+     */
+    protected function cache(): CacheManager|Repository
+    {
+        /* Read the cache and the configured store from the current application */
+        $app = Container::getInstance();
+        $cache = $app->make(CacheManager::class);
+        $store = $app->make(Config::class)->get('otp.store');
+
+        return $store ? $cache->store($store) : $cache;
     }
 
     /**
