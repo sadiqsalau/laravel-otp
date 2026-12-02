@@ -1,5 +1,7 @@
 <?php
 
+use SadiqSalau\LaravelOtp\OtpNotification;
+
 return [
     /*
     |--------------------------------------------------------------------------
@@ -19,7 +21,7 @@ return [
     | Number of characters of OTP
     |
     */
-    'length' => env('OTP_LENGTH', 6),
+    'length' => (int) env('OTP_LENGTH', 6),
 
     /*
     |--------------------------------------------------------------------------
@@ -29,7 +31,7 @@ return [
     | Number of minutes before OTP expires
     |
     */
-    'expires' => env('OTP_EXPIRES', 15),
+    'expires' => (int) env('OTP_EXPIRES', 15),
 
     /*
     |--------------------------------------------------------------------------
@@ -39,5 +41,27 @@ return [
     | Notification to use for OTP
     |
     */
-    'notification' => \SadiqSalau\LaravelOtp\OtpNotification::class,
+    'notification' => OtpNotification::class,
+
+    /*
+    |--------------------------------------------------------------------------
+    | OTP cache store
+    |--------------------------------------------------------------------------
+    |
+    | Cache store that holds OTPs, null for the default store.
+    | The store must support locks.
+    |
+    */
+    'store' => env('OTP_CACHE_STORE'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | OTP lock seconds
+    |--------------------------------------------------------------------------
+    |
+    | Number of seconds an attempt holds its lock, and the longest another
+    | attempt on the same OTP waits for it. Must cover the OTP's process.
+    |
+    */
+    'lock_seconds' => (int) env('OTP_LOCK_SECONDS', 10),
 ];

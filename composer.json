@@ -1,8 +1,14 @@
 {
   "name": "sadiqsalau/laravel-otp",
-  "description": "OTP Package for Laravel",
+  "description": "Class-based OTP package for Laravel",
   "type": "library",
   "license": "MIT",
+  "keywords": [
+    "laravel",
+    "otp",
+    "one-time-password",
+    "verification"
+  ],
   "autoload": {
     "psr-4": {
       "SadiqSalau\\LaravelOtp\\": "src/"
@@ -15,9 +21,20 @@
     }
   ],
   "require": {
-    "php": "^8.0",
-    "laravel/framework": "^9|^10|^11|^12",
-    "hi-folks/rando-php": "^0.2.0"
+    "php": "^8.2",
+    "illuminate/cache": "^12.0|^13.0",
+    "illuminate/console": "^12.0|^13.0",
+    "illuminate/notifications": "^12.0|^13.0",
+    "illuminate/support": "^12.0|^13.0"
+  },
+  "require-dev": {
+    "larastan/larastan": "^3.15",
+    "laravel/pint": "^1.32",
+    "orchestra/testbench": "^10.0|^11.0"
+  },
+  "scripts": {
+    "lint": "pint --test",
+    "analyse": "phpstan analyse --memory-limit=1G"
   },
   "extra": {
     "laravel": {
@@ -25,5 +42,10 @@
         "SadiqSalau\\LaravelOtp\\OtpServiceProvider"
       ]
     }
-  }
+  },
+  "config": {
+    "sort-packages": true
+  },
+  "minimum-stability": "stable",
+  "prefer-stable": true
 }

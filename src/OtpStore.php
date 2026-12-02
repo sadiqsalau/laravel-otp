@@ -2,89 +2,87 @@
 
 namespace SadiqSalau\LaravelOtp;
 
-use Illuminate\Support\Facades\Cache;
-use SadiqSalau\LaravelOtp\Contracts\OtpStoreInterface as Store;
+use DateTimeInterface;
+use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Contracts\Cache\LockProvider;
+use Illuminate\Contracts\Cache\Repository as Cache;
+use InvalidArgumentException;
+use LogicException;
+use SadiqSalau\LaravelOtp\Contracts\OtpStoreInterface;
 
-
-class OtpStore implements Store
+/**
+ * A cache-backed store for the current OTP of each identifier.
+ */
+class OtpStore implements OtpStoreInterface
 {
     /**
-     * Store key
-     *
-     * @var string
+     * The prefix of every cache key.
      */
     const STORE_KEY = 'otp';
 
     /**
-     * Store identifier
-     *
-     * @var string
+     * Create the store.
      */
-    protected string $identifier;
+    public function __construct(
+        protected Cache $cache,
+    ) {}
 
     /**
-     * Set identifier
+     * Store the OTP data of an identifier until it expires.
      *
-     * @param string $identifier
-     * @return static
-     * @throws \Exception
+     * @param  array<string, mixed>  $data
      */
-    public function identifier($identifier)
+    public function put(string $identifier, array $data, DateTimeInterface $expires): void
     {
-        if (empty($identifier)) {
-            throw new \Exception("OTP identifier is empty!");
+        $this->cache->put($this->key($identifier), $data, $expires);
+    }
+
+    /**
+     * Retrieve the OTP data of an identifier.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function retrieve(string $identifier): ?array
+    {
+        /* Treat anything other than stored OTP data as no OTP */
+        $data = $this->cache->get($this->key($identifier));
+
+        return is_array($data) ? $data : null;
+    }
+
+    /**
+     * Remove the OTP data of an identifier.
+     */
+    public function clear(string $identifier): void
+    {
+        $this->cache->forget($this->key($identifier));
+    }
+
+    /**
+     * Get a lock guarding the OTP of an identifier, held for the given seconds.
+     */
+    public function lock(string $identifier, int $seconds): Lock
+    {
+        /* Require a cache store that supports locks */
+        $store = $this->cache->getStore();
+
+        if (! $store instanceof LockProvider) {
+            throw new LogicException('The OTP cache store does not support locks.');
         }
-        $this->identifier = md5($identifier);
 
-        return $this;
+        return $store->lock($this->key($identifier).':lock', $seconds);
     }
 
     /**
-     * Put Otp in cache
-     *
-     * @param array $otp
-     * @return void
+     * The cache key of an identifier.
      */
-    public function put($otp)
+    protected function key(string $identifier): string
     {
-        Cache::put(
-            $this->getCacheKey(),
-            $otp,
-            $otp['expires']
-        );
-    }
-
-    /**
-     * Get Otp in cache
-     *
-     * @return array|null
-     */
-    public function retrieve()
-    {
-        return Cache::get($this->getCacheKey()) ?: null;
-    }
-
-    /**
-     * Remove Otp from cache
-     *
-     * @return void
-     */
-    public function clear()
-    {
-        Cache::forget($this->getCacheKey());
-    }
-
-    /**
-     * Return the cache key
-     *
-     * @return string
-     * @throws \Exception
-     */
-    protected function getCacheKey()
-    {
-        if (!isset($this->identifier)) {
-            throw new \Exception("No OTP identifier set!");
+        /* Refuse an empty identifier */
+        if ($identifier === '') {
+            throw new InvalidArgumentException('The OTP identifier is empty.');
         }
-        return static::STORE_KEY . '_' . $this->identifier;
+
+        return static::STORE_KEY.'_'.md5($identifier);
     }
 }

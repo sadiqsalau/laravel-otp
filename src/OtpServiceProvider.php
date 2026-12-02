@@ -2,10 +2,15 @@
 
 namespace SadiqSalau\LaravelOtp;
 
+use Illuminate\Contracts\Cache\Factory as CacheFactory;
+use Illuminate\Contracts\Config\Repository as Config;
+use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\ServiceProvider;
-use SadiqSalau\LaravelOtp\OtpMakeCommand;
-use SadiqSalau\LaravelOtp\OtpBroker;
+use SadiqSalau\LaravelOtp\Contracts\OtpStoreInterface;
 
+/**
+ * The service provider of the OTP package.
+ */
 class OtpServiceProvider extends ServiceProvider
 {
     /**
@@ -13,16 +18,19 @@ class OtpServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        /** Merge configurations */
-        if (!app()->configurationIsCached()) {
-            $this->mergeConfigFrom(
-                __DIR__ . '/../config/otp.php',
-                'otp'
-            );
-        }
+        /* Merge the package config */
+        $this->mergeConfigFrom(__DIR__.'/../config/otp.php', 'otp');
 
-        /** Bind otp broker */
-        app()->bind('otp', OtpBroker::class);
+        /* Bind the store to the configured cache store */
+        $this->app->singleton(OtpStoreInterface::class, function (Application $app) {
+            $store = $app->make(Config::class)->get('otp.store');
+
+            return new OtpStore($app->make(CacheFactory::class)->store($store));
+        });
+
+        /* Bind the manager behind the facade */
+        $this->app->singleton(OtpManager::class);
+        $this->app->alias(OtpManager::class, 'otp');
     }
 
     /**
@@ -30,17 +38,19 @@ class OtpServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        if (app()->runningInConsole()) {
-
-            /** Publish config */
-            $this->publishes([
-                __DIR__ . '/../config/otp.php' => config_path('otp.php'),
-            ], 'otp');
-
-            /** Register otp make command */
-            $this->commands([
-                OtpMakeCommand::class,
-            ]);
+        /* Stop outside the console */
+        if (! $this->app->runningInConsole()) {
+            return;
         }
+
+        /* Publish the config */
+        $this->publishes([
+            __DIR__.'/../config/otp.php' => config_path('otp.php'),
+        ], 'otp');
+
+        /* Register the make command */
+        $this->commands([
+            OtpMakeCommand::class,
+        ]);
     }
 }

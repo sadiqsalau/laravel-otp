@@ -2,92 +2,35 @@
 
 namespace SadiqSalau\LaravelOtp\Contracts;
 
-use SadiqSalau\LaravelOtp\Contracts\OtpInterface as Otp;
+use SadiqSalau\LaravelOtp\OtpResult;
 
+/**
+ * A broker for the OTP of one identifier.
+ */
 interface OtpBrokerInterface
 {
     /**
-     * Constant representing a successfully sent otp.
-     *
-     * @var string
+     * Send a new OTP to the notifiable, replacing the current one.
      */
-    const OTP_SENT = 'otp.sent';
+    public function send(OtpInterface $otp, mixed $notifiable): OtpResult;
 
     /**
-     * Constant representing a successfully processed otp.
-     *
-     * @var string
+     * Send the current OTP again with a new code and expiry.
      */
-    const OTP_PROCESSED = 'otp.processed';
+    public function resend(): OtpResult;
 
     /**
-     * Constant representing an empty otp.
-     *
-     * @var string
+     * Compare a code against the current OTP without processing or clearing it.
      */
-    const OTP_EMPTY = 'otp.empty';
+    public function check(string $code): OtpResult;
 
     /**
-     * Constant representing a mismatched code.
-     *
-     * @var string
+     * Compare a code against the current OTP, then process and clear it.
      */
-    const OTP_MISMATCHED = 'otp.mismatched';
+    public function attempt(string $code): OtpResult;
 
     /**
-     * Constant representing a matched code.
-     *
-     * @var string
+     * Remove the current OTP.
      */
-    const OTP_MATCHED = 'otp.matched';
-
-    /**
-     * Set Otp identifier
-     *
-     * @param string $identifier
-     * @return static
-     */
-    public function identifier($identifier);
-
-    /**
-     * Send Otp notification
-     *
-     * @param Otp $otp
-     * @param mixed $notifiable
-     * @return array
-     */
-    public function send(
-        Otp $otp,
-        $notifiable
-    );
-
-    /**
-     * Resend current OTP with updated expiration time
-     *
-     * @return array
-     */
-    public function update();
-
-    /**
-     * check Otp code without clearing
-     *
-     * @param string $code
-     * @return array
-     */
-    public function check($code);
-
-    /**
-     * Attempt OTP code and clear
-     *
-     * @param string $code
-     * @return array
-     */
-    public function attempt($code);
-
-    /**
-     * Remove current Otp
-     *
-     * @return static
-     */
-    public function clear();
+    public function clear(): static;
 }

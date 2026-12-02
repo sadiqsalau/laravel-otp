@@ -2,218 +2,127 @@
 
 namespace SadiqSalau\LaravelOtp;
 
-use HiFolks\RandoPhp\Randomize;
 use SadiqSalau\LaravelOtp\Contracts\OtpBrokerInterface;
-use SadiqSalau\LaravelOtp\Contracts\OtpInterface as Otp;
-use SadiqSalau\LaravelOtp\OtpNotification;
-use SadiqSalau\LaravelOtp\OtpStore;
+use SadiqSalau\LaravelOtp\Contracts\OtpInterface;
+use SadiqSalau\LaravelOtp\Contracts\OtpStoreInterface;
+use SadiqSalau\LaravelOtp\Enums\OtpStatus;
 
+/**
+ * A broker for the OTP of one identifier.
+ */
 class OtpBroker implements OtpBrokerInterface
 {
     /**
-     * Custom Otp generator
-     *
-     * @var callable|null
-     */
-    protected static $customGenerator;
-
-    /**
-     * Instantiates the broker
-     *
-     * @param OtpStore $store Otp store
+     * Create a broker for an identifier.
      */
     public function __construct(
-        protected OtpStore $store
-    ) {
-    }
-
-
-    /**
-     * Send Otp notification
-     *
-     * @param Otp $otp
-     * @param mixed $notifiable
-     * @return array
-     */
-    public function send(Otp $otp, $notifiable)
-    {
-        /** Notification class to use */
-        $notification = config('otp.notification') ?: OtpNotification::class;
-
-        $data = $this->createOtpData(
-            $otp,
-            $notifiable
-        );
-
-        // Send notification
-        $notifiable->notify(
-            new $notification($data)
-        );
-
-        // Store otp
-        $this->store->put($data);
-
-        return ['status' => static::OTP_SENT];
-    }
+        protected string $identifier,
+        protected OtpStoreInterface $store,
+        protected OtpManager $manager,
+    ) {}
 
     /**
-     * Update current Otp
-     *
-     * @return array
+     * Send a new OTP to the notifiable, replacing the current one.
      */
-    public function update()
+    public function send(OtpInterface $otp, mixed $notifiable): OtpResult
     {
-        return ($data = $this->store->retrieve()) ?
-            $this->send(
-                $data['otp'],
-                $data['notifiable']
-            ) :
-            ['status' => static::OTP_EMPTY];
-    }
-
-    /**
-     * check Otp code without clearing
-     *
-     * @param string $code
-     * @return array
-     */
-    public function check($code)
-    {
-        // Otp exists?
-        if (!$data = $this->store->retrieve())
-            return ['status' => static::OTP_EMPTY];
-
-        // Is the code correct?
-        else if ($data['code'] != $code)
-            return ['status' => static::OTP_MISMATCHED];
-
-        return [
-            'status' => static::OTP_MATCHED,
+        /* Build the OTP data */
+        $data = [
+            'otp' => $otp,
+            'notifiable' => $notifiable,
+            'code' => $this->manager->generateCode(),
+            'expires' => $this->manager->expiresAt(),
         ];
+
+        /* Send the notification */
+        $notification = $this->manager->notification();
+
+        $notifiable->notify(new $notification($data));
+
+        /* Store the OTP */
+        $this->store->put($this->identifier, $data, $data['expires']);
+
+        return new OtpResult(OtpStatus::Sent);
     }
 
     /**
-     * Attempt Otp code and clear
-     *
-     * @param string $code
-     * @return array
+     * Send the current OTP again with a new code and expiry.
      */
-    public function attempt($code)
+    public function resend(): OtpResult
     {
-        // Otp exists?
-        if (!$data = $this->store->retrieve())
-            return ['status' => static::OTP_EMPTY];
+        /* Stop when there is no OTP */
+        $data = $this->store->retrieve($this->identifier);
 
-        // Is the code correct?
-        else if ($data['code'] != $code)
-            return ['status' => static::OTP_MISMATCHED];
+        if (! $data) {
+            return new OtpResult(OtpStatus::Empty);
+        }
 
-        // Process the Otp
-        else {
+        return $this->send($data['otp'], $data['notifiable']);
+    }
+
+    /**
+     * Compare a code against the current OTP without processing or clearing it.
+     */
+    public function check(string $code): OtpResult
+    {
+        /* Compare against the current OTP */
+        $data = $this->store->retrieve($this->identifier);
+
+        return new OtpResult($this->compare($data, $code));
+    }
+
+    /**
+     * Compare a code against the current OTP, then process and clear it.
+     */
+    public function attempt(string $code): OtpResult
+    {
+        /* Run one attempt at a time for this identifier */
+        $seconds = $this->manager->lockSeconds();
+        $lock = $this->store->lock($this->identifier, $seconds);
+
+        return $lock->block($seconds, function () use ($code) {
+            /* Stop unless the code matches */
+            $data = $this->store->retrieve($this->identifier);
+            $status = $this->compare($data, $code);
+
+            if ($status !== OtpStatus::Matched) {
+                return new OtpResult($status);
+            }
+
+            /* Process the OTP, then clear it */
             $result = $data['otp']->process();
 
-            // Clear the Otp
             $this->clear();
 
-            return [
-                'status' => static::OTP_PROCESSED,
-                'result' => $result
-            ];
-        }
+            return new OtpResult(OtpStatus::Processed, $result);
+        });
     }
 
     /**
-     * Clears Otp
-     *
-     * @return static
+     * Remove the current OTP.
      */
-    public function clear()
+    public function clear(): static
     {
-        $this->store->clear();
+        $this->store->clear($this->identifier);
 
         return $this;
     }
 
     /**
-     * Create Otp data
+     * Compare a code against the given OTP data.
      *
-     * @param Otp $otp
-     * @param mixed $notifiable
-     * @return array
+     * @param  array<string, mixed>|null  $data
      */
-    protected function createOtpData(
-        $otp,
-        $notifiable
-    ) {
-        return [
-            'otp'           => $otp,
-            'notifiable'    => $notifiable,
-            'code'          => $this->generateOtpCode(
-                config('otp.format'),
-                config('otp.length')
-            ),
-            'expires'       => now()->addMinutes(config('otp.expires'))
-        ];
-    }
-
-    /**
-     * Set store identifier
-     *
-     * @param  string  $identifier
-     * @return static
-     */
-    public function identifier($identifier)
+    protected function compare(?array $data, string $code): OtpStatus
     {
-        $this->store->identifier($identifier);
-
-        return $this;
-    }
-
-    /**
-     * Generates Otp code
-     *
-     * @param string $format
-     * @param int $length
-     * @return string
-     */
-    public static function generateOtpCode(
-        $format,
-        $length
-    ) {
-        return static::$customGenerator ? call_user_func(
-            static::$customGenerator,
-            $format,
-            $length
-        ) : static::defaultGenerator($format, $length);
-    }
-
-    /**
-     * Set custom Otp generator
-     *
-     * @param callable $callback
-     * @return static
-     */
-    public static function useGenerator($callback)
-    {
-        if (is_callable($callback)) {
-            static::$customGenerator = $callback;
+        /* Stop when there is no OTP */
+        if (! $data) {
+            return OtpStatus::Empty;
         }
-    }
 
-
-    /**
-     * Otp default generator
-     *
-     * @param string $format
-     * @param int $length
-     * @return string
-     * @throws \Exception
-     */
-    protected static function defaultGenerator($format, $length)
-    {
-        if (!in_array($format, ['numeric', 'alpha', 'alphanumeric'], true)) {
-            throw new \Exception('Unknown OTP code format!');
-        }
-        return Randomize::chars($length)->{$format}()->generate();
+        /* Compare as strings in constant time */
+        return hash_equals((string) $data['code'], $code)
+            ? OtpStatus::Matched
+            : OtpStatus::Mismatched;
     }
 }

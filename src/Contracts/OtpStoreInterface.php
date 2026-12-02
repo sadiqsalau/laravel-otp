@@ -2,35 +2,35 @@
 
 namespace SadiqSalau\LaravelOtp\Contracts;
 
+use DateTimeInterface;
+use Illuminate\Contracts\Cache\Lock;
+
+/**
+ * A store that holds the current OTP of each identifier.
+ */
 interface OtpStoreInterface
 {
     /**
-     * Set Otp identifier
+     * Store the OTP data of an identifier until it expires.
      *
-     * @param string $identifier
-     * @return static
+     * @param  array<string, mixed>  $data
      */
-    public function identifier($identifier);
+    public function put(string $identifier, array $data, DateTimeInterface $expires): void;
 
     /**
-     * Store Otp
+     * Retrieve the OTP data of an identifier.
      *
-     * @param array $otp
-     * @return void
+     * @return array<string, mixed>|null
      */
-    public function put($otp);
+    public function retrieve(string $identifier): ?array;
 
     /**
-     * Retrieve Otp in store
-     *
-     * @return array|null
+     * Remove the OTP data of an identifier.
      */
-    public function retrieve();
+    public function clear(string $identifier): void;
 
     /**
-     * Remove Otp from store
-     *
-     * @return void
+     * Get a lock guarding the OTP of an identifier, held for the given seconds.
      */
-    public function clear();
+    public function lock(string $identifier, int $seconds): Lock;
 }
